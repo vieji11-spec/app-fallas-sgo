@@ -141,30 +141,38 @@ if st.session_state.get('procesar', False):
 
         f_lon, f_lat = to_latlon(p_final_m.x, p_final_m.y)
         
-        # Piquetes próximos (Lógica para punto único o zona)
-        prog_referencia = prog_a if not usar_solo_b else prog_b
-        pa_inf = [p for p in piquetes_proy if p['prog'] <= (prog_a if not usar_solo_b else prog_b)]
-        pa_sup = [p for p in piquetes_proy if p['prog'] >= (prog_a if not usar_solo_b else prog_b)]
-        
         st.success(f"✅ {txt_reporte}")
         st.write(f"📍 **Ubicación estimada:** `{f_lat:.6f}, {f_lon:.6f}`")
 
-        # Reporte de Piquetes
+        # Reporte de Piquetes con control de errores (Listas vacías)
         c1, c2 = st.columns(2)
         if usar_doble:
             with c1:
-                piq_a = [p for p in piquetes_proy if p['prog'] <= prog_a][-1]
-                st.write(f"🔻 Ant. de A: **{piq_a['nombre']}**")
+                piq_a_list = [p for p in piquetes_proy if p['prog'] <= prog_a]
+                if piq_a_list:
+                    st.write(f"🔻 Ant. de A: **{piq_a_list[-1]['nombre']}**")
+                else:
+                    st.write("🔻 Ant. de A: **Ninguno (falla antes del 1° piquete)**")
             with c2:
-                piq_b = [p for p in piquetes_proy if p['prog'] >= prog_b][0]
-                st.write(f"🔻 Ant. de B: **{piq_b['nombre']}**")
+                piq_b_list = [p for p in piquetes_proy if p['prog'] >= prog_b]
+                if piq_b_list:
+                    st.write(f"🔻 Ant. de B: **{piq_b_list[0]['nombre']}**")
+                else:
+                    st.write("🔻 Ant. de B: **Ninguno (falla después del último piquete)**")
         else:
+            prog_ref = prog_a if usar_solo_a else prog_b
             with c1:
-                p_ant = [p for p in piquetes_proy if p['prog'] <= (prog_a if usar_solo_a else prog_b)][-1]
-                st.write(f"🔻 Piquete Anterior: **{p_ant['nombre']}**")
+                p_ant_list = [p for p in piquetes_proy if p['prog'] <= prog_ref]
+                if p_ant_list:
+                    st.write(f"🔻 Piquete Anterior: **{p_ant_list[-1]['nombre']}**")
+                else:
+                    st.write("🔻 Piquete Anterior: **Ninguno**")
             with c2:
-                p_post = [p for p in piquetes_proy if p['prog'] >= (prog_a if usar_solo_a else prog_b)][0]
-                st.write(f"🔺 Piquete Posterior: **{p_post['nombre']}**")
+                p_post_list = [p for p in piquetes_proy if p['prog'] >= prog_ref]
+                if p_post_list:
+                    st.write(f"🔺 Piquete Posterior: **{p_post_list[0]['nombre']}**")
+                else:
+                    st.write("🔺 Piquete Posterior: **Ninguno**")
 
         # MAPA
         m = folium.Map(location=[f_lat, f_lon], zoom_start=15)
@@ -187,10 +195,13 @@ if st.session_state.get('procesar', False):
         st.download_button("📥 Descargar KML", kml_str, file_name="falla.kml")
 
         st.subheader("🏘️ Radar de Infraestructura")
-        query = f'[out:json];(node["building"](around:{radio_scan},{f_lat},{f_lon});way["building"](around:{radio_scan},{f_lat},{f_lon});node["amenity"](around:{radio_scan},{f_lat},{f_lon}););out center;'
+        query = f'[out:json];(node["building"](around:{radio_scan},{f_lat},{f_lon});way["building"](around:{radio_scan},{f_lat},{f_lon});node["amenity"](around:{radio_scan},{f_lat},{f_lon});way["amenity"](around:{radio_scan},{f_lat},{f_lon}););out center;'
+        
         try:
-            headers = {'User-Agent': 'AppMantenimientoSGO/4.0'}
+            headers = {'User-Agent': 'AppMantenimientoSGO/5.0'}
             r = requests.get("https://overpass-api.de/api/interpreter", params={'data': query}, headers=headers, timeout=25)
+            r.raise_for_status()
+            
             items = r.json().get('elements', [])
             if items:
                 st.warning(f"⚠️ Se detectaron {len(items)} estructuras en un radio de {radio_scan:.0f}m.")
@@ -199,7 +210,12 @@ if st.session_state.get('procesar', False):
                     tipo = t.get('building', t.get('amenity', 'Construcción'))
                     nombre = t.get('name', 'S/N')
                     st.write(f"- **{tipo.upper()}**: {nombre}")
+                if len(items) > 5:
+                    st.write(f"*... y {len(items) - 5} estructuras más en la zona.*")
             else:
-                st.info(f"🌳 Zona despoblada (Radio {radio_scan:.0f}m).")
-        except:
-            st.error("Error de conexión con el radar.")
+                st.info(f"🌳 Zona despoblada (Radio {radio_scan:.0f}m). No se detectaron edificios mapeados en el área.")
+                
+        except requests.exceptions.HTTPError as err:
+            st.error(f"⛔ Servidor saturado o bloqueado temporalmente (Error: {err.response.status_code}). Intenta de nuevo en unos minutos.")
+        except Exception as e:
+            st.error(f"🔌 Error de red local con el radar: {e}")
