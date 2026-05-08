@@ -163,19 +163,29 @@ if st.session_state.get('procesar', False):
         kml_str = f"""<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Falla</name><Placemark><name>Punto A</name><Point><coordinates>{p1_lon},{p1_lat},0</coordinates></Point></Placemark><Placemark><name>Punto B</name><Point><coordinates>{p2_lon},{p2_lat},0</coordinates></Point></Placemark></Document></kml>"""
         st.download_button("📥 Descargar KML", kml_str, file_name="falla.kml")
 
-        # ESCÁNER OVERPASS
+       # ESCÁNER OVERPASS
         st.subheader("🏘️ Radar de Infraestructura")
         radio = (dist_incert / 2) + 600
-        query = f'[out:json];(node["building"](around:{radio},{m_lat},{m_lon});way["building"](around:{radio},{m_lat},{m_lon});node["amenity"](around:{radio},{m_lat},{m_lon}););out center;'
+        query = f'[out:json];(node["building"](around:{radio},{m_lat},{m_lon});way["building"](around:{radio},{m_lat},{m_lon});node["amenity"](around:{radio},{m_lat},{m_lon});way["amenity"](around:{radio},{m_lat},{m_lon}););out center;'
+        
         try:
-            r = requests.get("https://overpass-api.de/api/interpreter", params={'data': query}, timeout=20)
+            # FIX: Cabeceras obligatorias para evitar el bloqueo del servidor
+            headers = {'User-Agent': 'AppMantenimientoSGO/3.0'}
+            r = requests.get("https://overpass-api.de/api/interpreter", params={'data': query}, headers=headers, timeout=25)
+            r.raise_for_status() # Fuerza a mostrar el error exacto si lo rechaza
+            
             items = r.json().get('elements', [])
             if items:
-                st.warning(f"Se detectaron {len(items)} estructuras. Ver mapa.")
-                for it in items[:3]:
+                st.warning(f"⚠️ Se detectaron {len(items)} estructuras dentro del radio de búsqueda.")
+                for it in items[:5]:
                     t = it.get('tags', {})
-                    st.write(f"- {t.get('building', t.get('amenity', 'Construcción'))}: {t.get('name', 'S/N')}")
+                    tipo = t.get('building', t.get('amenity', 'Construcción'))
+                    nombre = t.get('name', 'S/N')
+                    st.write(f"- **{tipo.upper()}**: {nombre}")
             else:
-                st.info("Sin infraestructura mapeada en la zona.")
-        except:
-            st.error("Error de conexión con el radar.")
+                st.info("🌳 Zona despoblada. No se detectaron edificios mapeados en el área.")
+                
+        except requests.exceptions.HTTPError as err:
+            st.error(f"⛔ Servidor saturado o bloqueado temporalmente (Error: {err.response.status_code}). El radar está descansando, intenta en un minuto.")
+        except Exception as e:
+            st.error(f"🔌 Error de red local con el radar: {e}")
