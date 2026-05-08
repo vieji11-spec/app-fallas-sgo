@@ -2,3 +2,5 @@ streamlit
 shapely
 pyproj
 requests
+folium
+streamlit-folium
