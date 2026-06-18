@@ -7,6 +7,8 @@ import requests
 import os
 import folium
 from streamlit_folium import st_folium
+from datetime import date, datetime
+import weather_service
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Localizador de Fallas", page_icon="⚡", layout="centered")
@@ -107,6 +109,13 @@ with col1:
     dist_a = st.number_input(f"Desde {nom_ini} (km):", min_value=0.0, max_value=longitud_km, value=0.0, step=0.1)
 with col2:
     dist_b = st.number_input(f"Desde {nom_fin} (km):", min_value=0.0, max_value=longitud_km, value=0.0, step=0.1)
+
+st.markdown("### 🕐 Fecha y Hora de la Falla")
+col_d, col_h = st.columns(2)
+with col_d:
+    fecha_falla = st.date_input("Fecha de ocurrencia:", value=date.today())
+with col_h:
+    hora_falla = st.slider("Hora local (0–23 hs):", min_value=0, max_value=23, value=datetime.now().hour)
 
 if st.button("🗺️ LOCALIZAR FALLA Y ESCANEAR", type="primary"):
     if dist_a == 0 and dist_b == 0:
@@ -219,3 +228,21 @@ if st.session_state.get('procesar', False):
             st.error(f"⛔ Servidor saturado o bloqueado temporalmente (Error: {err.response.status_code}). Intenta de nuevo en unos minutos.")
         except Exception as e:
             st.error(f"🔌 Error de red local con el radar: {e}")
+
+        # METEOROLOGÍA
+        st.subheader("🌤️ Condiciones Meteorológicas")
+        clima = weather_service.get_weather_at(f_lat, f_lon, fecha_falla, hora_falla)
+        if clima:
+            wc1, wc2, wc3 = st.columns(3)
+            with wc1:
+                st.metric("🌡️ Temperatura", f"{clima['temperatura']:.1f} °C")
+                st.metric("💧 Humedad relativa", f"{clima['humedad']:.0f} %")
+            with wc2:
+                st.metric("🌧️ Precipitación", f"{clima['precipitacion']:.1f} mm")
+                st.metric("💨 Viento", f"{clima['viento_kmh']:.1f} km/h")
+            with wc3:
+                st.metric("🧭 Dir. viento", f"{clima['viento_dir']:.0f}°")
+                st.info(f"**{clima['descripcion']}**")
+            st.caption(f"Fuente: {clima['fuente']} · {clima['hora_local']} hora local")
+        else:
+            st.warning("No se pudieron obtener datos meteorológicos para esta fecha y ubicación.")
